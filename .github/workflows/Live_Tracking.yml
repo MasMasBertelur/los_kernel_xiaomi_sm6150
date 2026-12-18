@@ -77,8 +77,6 @@ jobs:
           API="https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs?per_page=100"
           LAST=""
 
-          DL="https://sourceforge.net/projects/dirty-project/files/Reforge-Kernel/${BUILD_TIME}/"
-
           duration() {
             local s="$1"
             [ "$s" -lt 0 ] && s=0
@@ -137,15 +135,6 @@ jobs:
           row() { printf '<tr><th align="left">%s</th><td>%s</td></tr>' "$(nb <<< "$1")" "$(esc <<< "$2" | nb | zw)"; }
           lbl() { local s="$1" n="${2:-0}" i; for ((i=0; i<n; i++)); do s+="&nbsp;"; done; printf '%s' "$s"; }
 
-          btns_cell() {
-            local b=""
-            b+='<tg-button-row><tg-button type="url" url="'$(printf '%s' "$DL" | sed 's/"/&quot;/g')'" style="success">⬇ Download</tg-button></tg-button-row>'
-            b+='<tg-button-row><tg-button type="url" url="https://t.me/KernelSU_group/3234" style="secondary">KSU Official</tg-button><tg-button type="url" url="https://t.me/ksunext_ci" style="secondary">KernelSU-Next</tg-button></tg-button-row>'
-            b+='<tg-button-row><tg-button type="url" url="https://github.com/MasMasBertelur/KernelSU/releases" style="secondary">xxKSU</tg-button><tg-button type="url" url="https://t.me/BakaSU_Grp/4" style="secondary">BakaSU</tg-button></tg-button-row>'
-            b+='<tg-button-row><tg-button type="url" url="https://t.me/FinaSU" style="secondary">FinaSU</tg-button><tg-button type="url" url="https://t.me/Sukiksu/7114" style="secondary">SukiSU</tg-button></tg-button-row>'
-            printf '%s' "$b"
-          }
-
           render() {
             local h
             h="<table bordered><tr><th colspan=\"2\" align=\"center\">🔥 AGNI Kernel Reforged</th></tr>"
@@ -153,7 +142,6 @@ jobs:
             if [ -n "${4:-}" ]; then h+="$(row "Status" "$4")"; fi
             h+="</table>"
             h+="<table bordered>$(row "Branch" "${GITHUB_REF_NAME}")$(row "Build" "#${BUILD_TIME}")$(row "Run" "#${GITHUB_RUN_NUMBER}")</table>"
-            if [ "${6:-}" = "1" ]; then h+="$(btns_cell)"; fi
             printf '%s' "$h"
           }
 
@@ -203,7 +191,7 @@ jobs:
 
             KEYBOARD=""
             if [ "$KC" = success ] && [ "$OC" = success ] && [ "$NC" = success ]; then
-              TEXT="$(render "$KSUS" "$OEMS" "$NONS" "✅ All builds completed successfully." "$DL" "1")"
+              TEXT="$(render "$KSUS" "$OEMS" "$NONS" "✅ All builds completed successfully.")"
               update "$TEXT" "$KEYBOARD" || true
               exit 0
             fi
@@ -235,8 +223,6 @@ jobs:
     env:
       KBUILD_BUILD_USER: Manipulator
       KBUILD_BUILD_HOST: LineageOS
-      SOURCEFORGE_PROJECT: ${{ secrets.SOURCEFORGE_PROJECT }}
-      SOURCEFORGE_USERNAME: ${{ secrets.SOURCEFORGE_USERNAME }}
       BUILD_TIME: ${{ needs.tracker.outputs.build_time }}
 
     steps:
@@ -251,16 +237,7 @@ jobs:
       - name: 📦 Install Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y bc bison cpio flex aria2 lz4 libssl-dev patchelf rsync openssh-client zip unzip
-
-      - name: 🔐 Setup SourceForge SSH
-        env:
-          SOURCEFORGE_SSH_KEY: ${{ secrets.SOURCEFORGE_SSH_KEY }}
-        run: |
-          mkdir -p ~/.ssh
-          printf '%s\n' "$SOURCEFORGE_SSH_KEY" > ~/.ssh/sourceforge_actions
-          chmod 600 ~/.ssh/sourceforge_actions
-          ssh-keyscan -H frs.sourceforge.net >> ~/.ssh/known_hosts
+          sudo apt-get install -y bc bison cpio flex aria2 lz4 libssl-dev patchelf zip unzip
 
       - name: ⚙️ Setup Neutron Clang
         run: |
@@ -359,13 +336,13 @@ jobs:
         run: |
           ZIP_NAME="reforge_${{ matrix.build_type }}-${BUILD_REF}-${BUILD_TIME}.zip"
           echo "ZIP_NAME=$ZIP_NAME" >> "$GITHUB_ENV"
-          (cd AnyKernel3 && zip -r9 "../$ZIP_NAME" . -x ".git/*")
+          (cd AnyKernel3 && zip -q9 "../$ZIP_NAME" anykernel.sh && zip -rq9 "../$ZIP_NAME" . -x ".git/*")
 
       - name: 📤 Upload ZIP Artifact
         uses: actions/upload-artifact@v7
         with:
           name: reforge_${{ matrix.build_type }}-${{ env.BUILD_REF }}-${{ env.BUILD_TIME }}
-          path: AnyKernel3/*
+          path: ${{ env.ZIP_NAME }}
 
       - name: 📤 Upload Defconfig Artifact
         uses: actions/upload-artifact@v7
@@ -373,30 +350,17 @@ jobs:
           name: configs-${{ matrix.build_type }}-${{ env.BUILD_TIME }}
           path: out/sweet_defconfig.txt
 
-      - name: 🚀 Upload ZIP to SourceForge
-        run: |
-          BASE="/home/frs/project/${SOURCEFORGE_PROJECT}/Reforge-Kernel"
-          PATH_SF="${BASE}/${BUILD_TIME}"
-
-          sftp -i ~/.ssh/sourceforge_actions -oBatchMode=yes -oStrictHostKeyChecking=yes \
-            "${SOURCEFORGE_USERNAME}@frs.sourceforge.net" <<EOF
-          -mkdir ${BASE}
-          -mkdir ${PATH_SF}
-          bye
-          EOF
-
-          sftp -i ~/.ssh/sourceforge_actions -oBatchMode=yes -oStrictHostKeyChecking=yes \
-            "${SOURCEFORGE_USERNAME}@frs.sourceforge.net" <<EOF
-          cd ${PATH_SF}
-          put ${ZIP_NAME}
-          bye
-          EOF
-
   final:
     name: Final
     runs-on: ubuntu-latest
     needs: [tracker, Reforging, telegram-live]
     if: always()
+    env:
+      PIXELDRAIN_API_KEY: ${{ secrets.PIXELDRAIN_API_KEY }}
+      BUILD_TIME: ${{ needs.tracker.outputs.build_time }}
+      TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+      NEVER_DIE_ID: ${{ secrets.NEVER_DIE_ID }}
+      MESSAGE_ID: ${{ needs.tracker.outputs.message_id }}
     steps:
       - name: 📊 Final Status
         run: |
@@ -404,3 +368,83 @@ jobs:
           echo "Tracker       : ${{ needs.tracker.result }}"
           echo "Reforging     : ${{ needs.Reforging.result }}"
           echo "Telegram Live : ${{ needs.telegram-live.result }}"
+
+      - name: 📥 Download Flashable ZIPs
+        if: needs.Reforging.result == 'success'
+        uses: actions/download-artifact@v8
+        with:
+          pattern: reforge_*
+          path: zips
+          merge-multiple: true
+
+      - name: ☁️ Upload to Pixeldrain
+        id: pixeldrain
+        if: needs.Reforging.result == 'success'
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+
+          files=(zips/*.zip)
+          if [ "${#files[@]}" -ne 3 ]; then
+            echo "expected 3 ZIPs, got ${#files[@]}"
+            ls -la zips
+            exit 1
+          fi
+
+          ids=()
+          for f in "${files[@]}"; do
+            name="$(basename "$f")"
+            enc="$(jq -rn --arg v "$name" '$v|@uri')"
+            r="$(curl -fsS -T "${f}" \
+              -H "Authorization: Bearer ${PIXELDRAIN_API_KEY}" \
+              "https://pixeldrain.com/api/file/${enc}")"
+            id="$(jq -r '.id // empty' <<<"$r")"
+            if [ -z "$id" ]; then
+              echo "upload failed for ${name}"
+              echo "$r"
+              exit 1
+            fi
+            echo "uploaded ${name}: ${id}"
+            ids+=("$id")
+          done
+
+          body="$(jq -nc --arg title "Reforge Kernel ${BUILD_TIME}" --args \
+            '{title:$title, anonymous:false, files: ($ARGS.positional | map({id:.}))}' "${ids[@]}")"
+          resp="$(curl -fsS -X POST https://pixeldrain.com/api/list \
+            -H "Authorization: Bearer ${PIXELDRAIN_API_KEY}" \
+            -H "Content-Type: application/json" \
+            -d "$body")"
+          list_id="$(jq -r '.id // empty' <<<"$resp")"
+          if [ -z "$list_id" ]; then
+            echo "list creation failed"
+            echo "$resp"
+            exit 1
+          fi
+          echo "url=https://pixeldrain.com/l/${list_id}" >> "$GITHUB_OUTPUT"
+
+      - name: 📡 Publish Download Button
+        if: needs.Reforging.result == 'success' && steps.pixeldrain.outputs.url != ''
+        env:
+          PIXELDRAIN_URL: ${{ steps.pixeldrain.outputs.url }}
+        run: |
+          esc() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
+          url="$(esc <<< "$PIXELDRAIN_URL" | sed 's/"/\&quot;/g')"
+
+          h="<table bordered><tr><th colspan=\"2\" align=\"center\">🔥 AGNI Kernel Reforged</th></tr>"
+          h+="<tr><th align=\"left\">KSU-AOSP</th><td>✅ Done</td></tr>"
+          h+="<tr><th align=\"left\">KSU-OEM</th><td>✅ Done</td></tr>"
+          h+="<tr><th align=\"left\">Non-KSU</th><td>✅ Done</td></tr>"
+          h+="<tr><th align=\"left\">Status</th><td>✅ All builds completed successfully.</td></tr></table>"
+          h+="<table bordered><tr><th align=\"left\">Branch</th><td>${GITHUB_REF_NAME}</td></tr>"
+          h+="<tr><th align=\"left\">Build</th><td>#${BUILD_TIME}</td></tr>"
+          h+="<tr><th align=\"left\">Run</th><td>#${GITHUB_RUN_NUMBER}</td></tr></table>"
+          h+="<tg-button-row><tg-button type=\"url\" url=\"${url}\" style=\"success\">⬇ Download</tg-button></tg-button-row>"
+          h+='<tg-button-row><tg-button type="url" url="https://t.me/KernelSU_group/3234" style="secondary">KSU Official</tg-button><tg-button type="url" url="https://t.me/ksunext_ci" style="secondary">KernelSU-Next</tg-button></tg-button-row>'
+          h+='<tg-button-row><tg-button type="url" url="https://github.com/MasMasBertelur/KernelSU/releases" style="secondary">xxKSU</tg-button><tg-button type="url" url="https://t.me/BakaSU_Grp/4" style="secondary">BakaSU</tg-button></tg-button-row>'
+          h+='<tg-button-row><tg-button type="url" url="https://t.me/FinaSU" style="secondary">FinaSU</tg-button><tg-button type="url" url="https://t.me/Sukiksu/7114" style="secondary">SukiSU</tg-button></tg-button-row>'
+
+          rich="$(jq -nc --arg h "$h" '{html:$h, skip_entity_detection:true}')"
+          curl -fsS -X POST "https://api.telegram.org/bot${TG_BOT_TOKEN}/editMessageText" \
+            --data-urlencode "chat_id=${NEVER_DIE_ID}" \
+            --data-urlencode "message_id=${MESSAGE_ID}" \
+            --data-urlencode "rich_message=${rich}"
